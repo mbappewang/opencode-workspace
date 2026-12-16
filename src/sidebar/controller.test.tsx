@@ -66,7 +66,7 @@ function setup(options?: { sidebar?: boolean; enabled?: boolean }) {
     app: { name: "opencode", version: "2.5.1" },
     appearance: { mode: () => "light" },
     router: { path: () => "/" },
-    tabs: { open: vi.fn() },
+    tabs: { open: vi.fn(), list: () => [] },
     commands: { run: vi.fn() },
     layout: { settings: vi.fn() },
     toast: { show: vi.fn() },

@@ -81,4 +81,27 @@ describe("createPendingAssign", () => {
     expect(pending.resolve([a, skewed])).toBeUndefined()
     expect(pending.resolve([a, skewed], new Set([skewed.ref]))).toEqual({ folderId: "folder-1", ref: skewed.ref })
   })
+
+  it("ignores transient background sessions that are not open in a shell tab", () => {
+    const now = 1_700_000_000_000
+    const pending = createPendingAssign(60_000, () => now)
+    pending.arm("folder-1", new Set([a.ref]))
+    // A plugin-created background session is fresh and even has a newer `updated`, but never becomes a shell tab.
+    const capture = item("capture", now + 5000, now + 1000)
+    const real = item("real", now + 1000, now + 1000)
+    const created = new Set([capture.ref, real.ref])
+    expect(pending.resolve([a, capture], created, new Set([real.ref]))).toBeUndefined()
+    expect(pending.resolve([a, capture, real], created, new Set([real.ref]))).toEqual({
+      folderId: "folder-1",
+      ref: real.ref,
+    })
+  })
+
+  it("ignores an old session opened as a tab after arming", () => {
+    const now = 1_700_000_000_000
+    const pending = createPendingAssign(60_000, () => now)
+    pending.arm("folder-1", new Set([a.ref]))
+    const old = item("old", now + 5000, now - 60_000)
+    expect(pending.resolve([a, old], undefined, new Set([old.ref]))).toBeUndefined()
+  })
 })

@@ -10,7 +10,7 @@ Built for OpenCode Desktop **2.5.1** (Electron) as a local GUI plugin. No server
 
 - **New chat & search** — start a chat from the top of the sidebar; filter chats instantly by title or project name, with server-side search merged in as you type.
 - **Projects (folders)** — create, rename, delete, collapse/expand, and reorder projects by dragging. Deleting a project only removes the grouping; chats are kept and return to the ungrouped list.
-- **Group chats into projects** — drag a chat onto a project, use the chat's `…` menu → **Move to project**, or click `+` on a project row to start a new chat there. The new session is assigned to that project automatically once it is created.
+- **Group chats into projects** — drag a chat onto a project, use the chat's `…` menu → **Move to project**, or click `+` on a project row to start a new chat there. The session you submit from that draft is assigned to the project automatically (background sessions created by other plugins are ignored) and the project expands to show it.
 - **Pinned chats** — pin/unpin from the `…` menu, collapse the Pinned section, reorder pinned chats by dragging.
 - **Recents** — ungrouped, unpinned chats sorted into local calendar buckets: Today, Yesterday, Previous 7 days, Previous 30 days, Older. **Show more** reveals more and pages in older chats from the server.
 - **Chat actions** — rename, pin/unpin, move to a project (or out of one), archive, and delete from the `…` menu. Everything uses OpenCode's own dialogs, with confirmation for archive/delete and an error toast if an action fails.
@@ -116,7 +116,7 @@ The sidebar keeps OpenCode's native header (traffic-light space, drag region, **
   - **`…`** for **Rename**, **Move up**, **Move down**, and **Delete**.
 - You can also drag one project row onto another to reorder it.
 - **Delete** removes the project grouping only. Its chats stay intact and return to the ungrouped recents list.
-- **New chat in a project**: click `+` on the project row and send your first message. When the new session is created (within 60 seconds), it is placed in that project automatically. Starting a global **New chat** in the meantime clears the pending assignment, so an unrelated chat won't be pulled into the project.
+- **New chat in a project**: click `+` on the project row and send your first message. The session opened from that draft's tab (within 60 seconds) is placed in that project automatically, and the project expands to show it. Assignment is tied to the new shell tab the draft turns into, so background sessions created by other plugins (for example memory-capture sessions) are never pulled in. Starting a global **New chat** in the meantime clears the pending assignment.
 
 ### Grouping chats
 
@@ -189,7 +189,7 @@ The workspace reads from every server listed in OpenCode (`ctx.servers.list()`).
 
 ```bash
 pnpm install
-pnpm test        # 111 tests: pure logic + happy-dom adapter, component, controller, sessions tests
+pnpm test        # 114 tests: pure logic + happy-dom adapter, component, controller, sessions tests
 pnpm typecheck   # tsc --noEmit
 pnpm build       # builds dist/gui-experimental.cjs (single CommonJS bundle)
 pnpm watch       # rebuild on change; OpenCode Desktop reloads the GUI after each rebuild

@@ -28,14 +28,20 @@ const A = item("a", "Alpha report", NOW - 1000)
 const B = item("b", "Beta notes", NOW - 2000)
 const C = item("c", "Gamma 报表", NOW - 3000)
 
-function fakeCtx(read: () => Promise<string[]>) {
+interface OpenTab {
+  key: string
+  session?: { id: string; server: { id: string } }
+  active: boolean
+}
+
+function fakeCtx(read: () => Promise<string[]>, tabsList: () => readonly OpenTab[] = () => []) {
   const server = {
     client: {},
     data: { on: () => () => {}, session: { status: () => "idle" } },
   }
   return {
     t: (key: string) => key,
-    tabs: { open: vi.fn() },
+    tabs: { open: vi.fn(), list: tabsList },
     commands: { run: vi.fn() },
     layout: { settings: vi.fn() },
     router: { path: () => "/" },
@@ -71,6 +77,7 @@ function setup(options?: {
     },
   }
   const [items, setItems] = createSignal<SessionItem[]>(options?.items ?? [A, B, C])
+  const [openTabs, setOpenTabs] = createSignal<OpenTab[]>([])
   const setQuery = vi.fn()
   const loadMore = vi.fn()
   const sessions: SessionsSource = options?.sessions ?? {
@@ -91,7 +98,7 @@ function setup(options?: {
     sessionMenu: vi.fn(),
   }
   const read = options?.read ?? vi.fn(async () => [] as string[])
-  const ctx = fakeCtx(read)
+  const ctx = fakeCtx(read, () => openTabs())
   const pending = options?.pending ?? createPendingAssign(60_000, () => NOW)
   const container = document.createElement("div")
   document.body.appendChild(container)
@@ -109,6 +116,7 @@ function setup(options?: {
     read,
     container,
     setItems,
+    setOpenTabs,
     setQuery,
     loadMore,
     dispose: () => {
@@ -308,7 +316,32 @@ describe("native pins import", () => {
 })
 
 describe("pending new-chat assignment", () => {
-  it("assigns the newly created session to the armed folder", async () => {
+  const tabFor = (session: SessionItem): OpenTab => ({
+    key: `sidecar\nsession/${session.sessionId}`,
+    session: { id: session.sessionId, server: { id: session.serverId } },
+    active: true,
+  })
+
+  it("assigns the newly created tab-backed session to the armed folder and expands it", async () => {
+    const pending = createPendingAssign(60_000, () => NOW)
+    const s = mount({
+      items: [A],
+      pending,
+      seed: (data) => {
+        addFolder(data, "Reports", "f1")
+        data.folders[0]!.collapsed = true
+      },
+    })
+    pending.arm("f1", new Set([A.ref]))
+    const created = item("new", "Brand new", NOW + 1000)
+    s.setItems([A, created])
+    s.setOpenTabs([tabFor(created)])
+    await flush()
+    expect(s.ws.value.assignment[created.ref]).toBe("f1")
+    expect(s.ws.value.folders[0]!.collapsed).toBe(false)
+  })
+
+  it("ignores a transient background session and assigns the real tab-backed draft session", async () => {
     const pending = createPendingAssign(60_000, () => NOW)
     const s = mount({
       items: [A],
@@ -318,10 +351,17 @@ describe("pending new-chat assignment", () => {
       },
     })
     pending.arm("f1", new Set([A.ref]))
-    const created = item("new", "Brand new", NOW + 1000)
-    s.setItems([A, created])
+    // opencode-mem style capture session: fresh, newer `updated`, never opened as a shell tab.
+    const capture = item("capture", "opencode-mem-capture", NOW + 5000)
+    s.setItems([A, capture])
     await flush()
-    expect(s.ws.value.assignment[created.ref]).toBe("f1")
+    expect(s.ws.value.assignment).toEqual({})
+    const real = item("real", "启动 stock_backend 服务", NOW + 6000)
+    s.setItems([A, capture, real])
+    s.setOpenTabs([tabFor(real)])
+    await flush()
+    expect(s.ws.value.assignment).toEqual({ [real.ref]: "f1" })
+    expect(s.ws.value.assignment[capture.ref]).toBeUndefined()
   })
 
   it("does not assign sessions when nothing is armed", async () => {

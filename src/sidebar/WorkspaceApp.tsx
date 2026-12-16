@@ -12,10 +12,12 @@ import {
   assignSession,
   moveFolder,
   movePin,
+  setFolderCollapsed,
   setPinsCollapsed,
   toggleFolder,
   togglePin,
 } from "../core/workspace"
+import { makeRef } from "../core/refs"
 import type { SessionItem } from "../core/types"
 import { importNativePins } from "../core/native-pins"
 import { buildSidebarModel, type FolderView } from "../core/model"
@@ -85,10 +87,15 @@ export function WorkspaceApp(props: WorkspaceAppProps) {
   createEffect(() => {
     const current = props.sessions.sessions()
     const created = new Set(props.sessions.createdRefs())
-    const match = props.pending.resolve(current, created)
+    const openTabs = new Set<string>()
+    for (const tab of ctx.tabs.list()) {
+      if (tab.session) openTabs.add(makeRef(tab.session.server.id, tab.session.id))
+    }
+    const match = props.pending.resolve(current, created, openTabs)
     if (!match) return
     props.ws.update((draft) => {
       assignSession(draft, match.ref, match.folderId)
+      setFolderCollapsed(draft, match.folderId, false)
     })
   })
 
