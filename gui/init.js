@@ -1,6 +1,8 @@
 // Workspace, window half for OpenCode Desktop (Rune / Psychoscript).
-// Adds project folders for chats to the native left sidebar: a "Projects" section above the
-// native pinned/recents list, a "move current chat to project" header button, commands and a
+// Adds project folders for chats to the native left sidebar, with the remaining chats in an
+// "Ungrouped" group, and hides the native session rows (OpenCode 2.6.4 / contract 1.22
+// `Sessions.SetOwner({ hideFromList: true })`) so the Projects section takes the place of the
+// native recent list. Also adds a "move current chat to project" header button, commands and a
 // small settings page. All workspace data lives in this plugin's own `workspace` store.
 
 const plugin = require("@opencode/plugin");
@@ -9,7 +11,7 @@ const ws = require("./workspace");
 
 const DRAG_GROUP = "ow";
 const PENDING_TTL_MS = 60000;
-const LIST_MAX_HEIGHT = 380;
+const LIST_MAX_HEIGHT = 420;
 const PAGE_ID = "workspace";
 
 module.exports = plugin.defineWindow((ctx) => {
@@ -31,6 +33,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let pending = null; // { folderId, draftTabId, snapshot: Set<string>, at: number }
   let pendingTimer = null;
   let disposed = false;
+  const ownedSessions = new Set();
   let metaLocale = "";
   let metaContribs = [];
 
@@ -56,6 +59,32 @@ module.exports = plugin.defineWindow((ctx) => {
     changed.Fire();
   }
 
+  // ---- Native list ownership ----------------------------------------------------------------
+  // OpenCode 2.6.4 (contract 1.22) lets a window plugin own sessions and hide their rows from the
+  // native sidebar/pinned/tab lists. We own every known session so the native recent list empties
+  // and the Projects section below is the only chat list. Ownership is per window and the host
+  // reaps it when this plugin unloads or reloads.
+
+  function syncNativeHidden() {
+    if (disposed || typeof Sessions.SetOwner !== "function") return;
+    let list;
+    try {
+      list = Sessions.List({ server: "*" });
+    } catch (error) {
+      return;
+    }
+    if (!Array.isArray(list)) return;
+    for (const session of list) {
+      if (!session || !session.id || ownedSessions.has(session.id)) continue;
+      ownedSessions.add(session.id);
+      try {
+        Sessions.SetOwner(session.id, { hideFromList: true });
+      } catch (error) {
+        ownedSessions.delete(session.id);
+      }
+    }
+  }
+
   function rootSessions() {
     const list = Sessions.List({ server: "*" });
     const out = [];
@@ -78,11 +107,6 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function nodeId(session) {
     return String(session.serverId || "").replace(/[^A-Za-z0-9_-]/g, "_") + "-" + session.id;
-  }
-
-  function folderName(current, folderId) {
-    const folder = current.folders.find((entry) => entry.id === folderId);
-    return folder ? folder.name : "";
   }
 
   function routedKey() {
@@ -270,6 +294,22 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
+  async function createProjectFor(session) {
+    const name = await Dialog.PromptAsync({
+      title: t("newProject"),
+      placeholder: t("projectNamePlaceholder"),
+      confirmLabel: t("create"),
+      cancelLabel: t("cancel"),
+    });
+    if (name == null) return;
+    const clean = String(name).trim();
+    if (!clean) return;
+    const id = System.RandomId();
+    const key = ws.sessionKey(session);
+    mutate((d) => ws.addFolderForSession(d, id, clean, key, locOf(session)));
+    Toast.Success(t("assignedToast", { title: titleOf(session) }));
+  }
+
   async function moveCurrentToProject() {
     const routed = Sessions.Routed();
     if (!routed) {
@@ -279,18 +319,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const current = read();
     const key = ws.sessionKey(routed);
     if (current.folders.length === 0) {
-      const name = await Dialog.PromptAsync({
-        title: t("newProjectCommand"),
-        placeholder: t("projectNamePlaceholder"),
-        confirmLabel: t("create"),
-        cancelLabel: t("cancel"),
-      });
-      if (name == null) return;
-      const clean = String(name).trim();
-      if (!clean) return;
-      const id = System.RandomId();
-      mutate((d) => ws.addFolderForSession(d, id, clean, key, locOf(routed)));
-      Toast.Success(t("assignedToast", { title: titleOf(routed) }));
+      await createProjectFor(routed);
       return;
     }
     const assigned = current.assignment[key] || "";
@@ -345,8 +374,12 @@ module.exports = plugin.defineWindow((ctx) => {
     const key = ws.sessionKey(session);
     const current = read();
     const assigned = current.assignment[key];
-    const items = [{ id: "open", title: t("openChat") }, { kind: "separator" }];
+    const inProject = !!assigned && current.folders.some((folder) => folder.id === assigned);
     const others = current.folders.filter((folder) => folder.id !== assigned);
+    const items = [
+      { id: "open", title: t("openChat") },
+      { kind: "separator" },
+    ];
     if (others.length > 0) {
       items.push({
         id: "move",
@@ -354,7 +387,11 @@ module.exports = plugin.defineWindow((ctx) => {
         children: others.map((folder) => ({ id: "to:" + folder.id, title: folder.name })),
       });
     }
-    items.push({ id: "remove", title: t("removeFromProject") });
+    items.push({ id: "new-project", title: t("newProjectEllipsis") });
+    if (inProject) {
+      items.push({ kind: "separator" });
+      items.push({ id: "remove", title: t("removeFromProject") });
+    }
     const picked = await Menu.OpenAsync({
       anchorKey: "ow-session-more-" + nodeId(session),
       align: "end",
@@ -362,6 +399,7 @@ module.exports = plugin.defineWindow((ctx) => {
     });
     if (!picked) return;
     if (picked === "open") openSession(session);
+    else if (picked === "new-project") await createProjectFor(session);
     else if (picked === "remove") mutate((d) => ws.removeSession(d, key));
     else if (picked.indexOf("to:") === 0) {
       const folderId = picked.slice(3);
@@ -600,6 +638,91 @@ module.exports = plugin.defineWindow((ctx) => {
     );
   }
 
+  function handleUngroupedDrop(event) {
+    const payload = String((event && event.data) || "");
+    if (payload.indexOf("session:") !== 0) return;
+    const key = payload.slice(8);
+    const current = read();
+    if (!current.assignment[key]) return;
+    mutate((d) => ws.removeSession(d, key));
+  }
+
+  function ungroupedNode(view, current, roots) {
+    const sessions = ws.unassignedSessions(current, roots);
+    if (sessions.length === 0) return null;
+    const collapsed = current.ungroupedCollapsed === true;
+    const toggle = () => { mutate((d) => ws.toggleUngrouped(d)); };
+    const head = ui.row(
+      {
+        key: "ow-ungrouped-head",
+        w: "full",
+        h: 28,
+        px: 4,
+        gap: 2,
+        align: "center",
+        radius: 6,
+        hover: "surface-hover",
+        hoverGroup: true,
+      },
+      [
+        ui.iconButton({
+          key: "ow-ungrouped-toggle",
+          icon: collapsed ? "workspace-chevron" : "workspace-chevron-down",
+          label: collapsed ? t("expandUngrouped") : t("collapseUngrouped"),
+          variant: "ghost",
+          size: "small",
+          onPress: view.Handler(toggle),
+        }),
+        ui.row(
+          {
+            key: "ow-ungrouped-main",
+            grow: 1,
+            shrink: true,
+            minW: 0,
+            h: 28,
+            pr: 6,
+            gap: 6,
+            align: "center",
+            focusable: true,
+            role: "button",
+            label: t("ungrouped"),
+            onPress: view.Handler(toggle),
+          },
+          [
+            ui.text(t("ungrouped"), {
+              key: "ow-ungrouped-title",
+              size: 12,
+              weight: "medium",
+              color: "text-muted",
+              truncate: true,
+              grow: 1,
+            }),
+            ui.text(String(sessions.length), {
+              key: "ow-ungrouped-count",
+              size: 11,
+              color: "text-faint",
+              tabular: true,
+            }),
+          ],
+        ),
+      ],
+    );
+    const body = [head];
+    if (!collapsed) {
+      for (const session of sessions) body.push(sessionNode(view, session, true));
+    }
+    return ui.dropZone(
+      {
+        key: "ow-ungrouped-drop",
+        group: DRAG_GROUP,
+        w: "full",
+        label: t("ungrouped"),
+        onDrop: view.Handler((event) => { handleUngroupedDrop(event); }),
+      },
+      [ui.col({ key: "ow-ungrouped-body", w: "full", gap: 1 }, body)],
+    );
+  }
+
   function buildSection(view) {
     const current = read();
     const roots = rootSessions();
@@ -626,9 +749,11 @@ module.exports = plugin.defineWindow((ctx) => {
         ],
       ),
     ];
-    if (current.folders.length > 0) {
-      const rows = [];
-      for (const folder of current.folders) rows.push(folderNode(view, current, folder, roots));
+    const rows = [];
+    for (const folder of current.folders) rows.push(folderNode(view, current, folder, roots));
+    const ungrouped = ungroupedNode(view, current, roots);
+    if (ungrouped) rows.push(ungrouped);
+    if (rows.length > 0) {
       children.push(
         ui.col({ key: "ow-folder-list", w: "full", gap: 2, maxH: LIST_MAX_HEIGHT, scrollY: true }, rows),
       );
@@ -752,20 +877,26 @@ module.exports = plugin.defineWindow((ctx) => {
   });
 
   syncMeta();
+  syncNativeHidden();
+  task.defer(() => { syncNativeHidden(); });
 
   Tabs.Changed.Connect(() => {
+    syncNativeHidden();
     checkPending();
     sessionsTick.Fire();
   });
   Sessions.RoutedChanged.Connect(() => {
+    syncNativeHidden();
     checkPending();
     sessionsTick.Fire();
   });
   Sessions.Changed.Connect(() => {
+    syncNativeHidden();
     checkPending();
     sessionsTick.Fire();
   });
   Servers.Changed.Connect(() => {
+    syncNativeHidden();
     sessionsTick.Fire();
   });
   I18n.Changed.Connect(() => {

@@ -4,7 +4,7 @@
 const FRESH_SKEW_MS = 5000;
 
 function defaultData() {
-  return { version: 1, folders: [], assignment: {} };
+  return { version: 1, folders: [], assignment: {}, ungroupedCollapsed: false };
 }
 
 function isObject(value) {
@@ -26,6 +26,7 @@ function sessionKey(session) {
 function normalize(value) {
   const out = defaultData();
   if (!isObject(value)) return out;
+  out.ungroupedCollapsed = value.ungroupedCollapsed === true;
   const seen = new Set();
   if (Array.isArray(value.folders)) {
     for (const raw of value.folders) {
@@ -89,6 +90,12 @@ function setFolderCollapsed(data, id, collapsed) {
   for (const folder of next.folders) {
     if (folder.id === id) folder.collapsed = collapsed === true;
   }
+  return next;
+}
+
+function toggleUngrouped(data) {
+  const next = copy(normalize(data));
+  next.ungroupedCollapsed = !next.ungroupedCollapsed;
   return next;
 }
 
@@ -223,6 +230,7 @@ module.exports = {
   deleteFolder,
   toggleFolder,
   setFolderCollapsed,
+  toggleUngrouped,
   moveFolder,
   reorderFolder,
   assignSession,

@@ -11,8 +11,8 @@ test("plugin.toml declares the Psychoscript window half and workspace store", ()
   const toml = read("gui/plugin.toml");
   assert.match(toml, /^id = "opencode-workspace"$/m);
   assert.match(toml, /^name = /m);
-  assert.match(toml, /^version = "0\.2\.0"$/m);
-  assert.match(toml, /^contract = "1\.\d+"$/m);
+  assert.match(toml, /^version = "0\.3\.0"$/m);
+  assert.match(toml, /^contract = "1\.22"$/m);
   assert.match(toml, /\[\[stores\]\]\s*\nname = "workspace"/);
   assert.doesNotMatch(toml, /^capabilities = /m);
 });
@@ -60,6 +60,9 @@ test("window half is CommonJS Psychoscript wired into the sidebar slots", () => 
   assert.ok(init.includes("Store.Value"));
   assert.ok(init.includes("dragItem"));
   assert.ok(init.includes("dropZone"));
+  assert.ok(init.includes("Sessions.SetOwner"));
+  assert.ok(init.includes("hideFromList: true"));
+  assert.ok(init.includes("unassignedSessions"));
   assert.doesNotMatch(init, /^\s*(import|export)\s/m);
   const model = read("gui/workspace.js");
   assert.doesNotMatch(model, /^\s*(import|export)\s/m);

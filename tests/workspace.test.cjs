@@ -18,11 +18,14 @@ function session(id, title, updated, extra) {
 }
 
 test("defaultData and normalize sanitize invalid persisted state", () => {
-  assert.deepEqual(ws.defaultData(), { version: 1, folders: [], assignment: {} });
-  assert.deepEqual(ws.normalize(null), { version: 1, folders: [], assignment: {} });
-  assert.deepEqual(ws.normalize("bad"), { version: 1, folders: [], assignment: {} });
+  assert.deepEqual(ws.defaultData(), { version: 1, folders: [], assignment: {}, ungroupedCollapsed: false });
+  assert.deepEqual(ws.normalize(null), { version: 1, folders: [], assignment: {}, ungroupedCollapsed: false });
+  assert.deepEqual(ws.normalize("bad"), { version: 1, folders: [], assignment: {}, ungroupedCollapsed: false });
+  assert.equal(ws.normalize({ ungroupedCollapsed: true }).ungroupedCollapsed, true);
+  assert.equal(ws.normalize({ ungroupedCollapsed: "yes" }).ungroupedCollapsed, false);
   const normalized = ws.normalize({
     version: 1,
+    ungroupedCollapsed: true,
     folders: [
       { id: "f1", name: "  Reports  ", collapsed: true, serverId: "local", directory: "/work" },
       { id: "f1", name: "Duplicate" },
@@ -34,6 +37,10 @@ test("defaultData and normalize sanitize invalid persisted state", () => {
   });
   assert.deepEqual(normalized.folders, [{ id: "f1", name: "Reports", collapsed: true, serverId: "local", directory: "/work" }]);
   assert.deepEqual(normalized.assignment, { a: "f1" });
+  assert.equal(normalized.ungroupedCollapsed, true);
+  assert.equal(ws.toggleUngrouped(normalized).ungroupedCollapsed, false);
+  assert.equal(ws.toggleUngrouped(ws.defaultData()).ungroupedCollapsed, true);
+  assert.equal(ws.defaultData().ungroupedCollapsed, false, "model updates stay immutable");
 });
 
 test("create a folder for a session in one step keeps the assignment and location", () => {
@@ -45,6 +52,7 @@ test("create a folder for a session in one step keeps the assignment and locatio
     version: 1,
     folders: [],
     assignment: {},
+    ungroupedCollapsed: false,
   });
 });
 

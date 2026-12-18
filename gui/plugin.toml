@@ -1,8 +1,8 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "opencode-workspace"
 name = "Workspace"
-version = "0.2.0"
-contract = "1.20"
+version = "0.3.0"
+contract = "1.22"
 description = "Project folders for chats in the OpenCode sidebar."
 license = "MIT"
 
