@@ -1,9 +1,9 @@
 {
   "name": "opencode-workspace",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "ChatGPT-style workspace sidebar for OpenCode Desktop",
+  "description": "Project folders for chats in the OpenCode Desktop sidebar (Rune / Psychoscript plugin).",
   "license": "MIT",
   "keywords": [
     "opencode",
@@ -23,25 +23,23 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./gui/plugin.toml"
   },
+  "files": [
+    "src",
+    "gui",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "build": "vite build",
-    "watch": "vite build --watch",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
-    "@opencode/plugin": "2.5.1",
-    "effect": "4.1.0"
+    "@opencode/plugin": "2.6.3"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "happy-dom": "21.0.4",
-    "solid-js": "1.9.21",
-    "typescript": "7.0.2",
-    "vite": "8.4.4",
-    "vite-plugin-solid": "2.11.17",
-    "vitest": "5.1.2"
+    "typescript": "7.0.2"
   }
 }

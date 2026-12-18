@@ -1,228 +1,160 @@
 # opencode-workspace
 
-A ChatGPT-style workspace sidebar for **OpenCode Desktop**: project folders for your chats, pinned sessions, time-grouped recents, instant search, drag-and-drop grouping, and quick chat actions — all in the app's left sidebar.
+**Project folders for chats in the OpenCode Desktop sidebar.** A Psychoscript GUI plugin for **OpenCode Desktop 2.6.3 (Rune)** that adds a **Projects** section to the left navigation sidebar: group chats into project folders, start new chats inside a project, reorder folders, and move the current chat into a project. It complements OpenCode's native sidebar (New session, Home, Search sessions, Automations, Pinned, Recents).
 
-Built for OpenCode Desktop **2.5.1** (Electron) as a local GUI plugin. No server changes, no telemetry, no separate account.
+![Projects section in the sidebar](docs/screenshots/sidebar-projects.png)
 
-> **Status:** experimental. OpenCode's GUI plugin API is experimental and this plugin injects into the app's internal sidebar DOM. It detects missing hooks and falls back to the native sidebar, but a future OpenCode update may require updating the DOM adapter. See [Compatibility and risks](#compatibility-and-risks).
+> **Version 0.2** is a rewrite for OpenCode Desktop 2.6's Rune/Psychoscript plugin format (`gui/plugin.toml` + `gui/init.js`). OpenCode Desktop 2.6 no longer loads the old Electron/Solid `.cjs` GUI bundles. See [Upgrading from 0.1](#upgrading-from-01).
 
 ## Features
 
-- **New chat & search** — start a chat from the top of the sidebar; filter chats instantly by title or project name, with server-side search merged in as you type.
-- **Projects (folders)** — create, rename, delete, collapse/expand, and reorder projects by dragging. Deleting a project only removes the grouping; chats are kept and return to the ungrouped list.
-- **Group chats into projects** — drag a chat onto a project, use the chat's `…` menu → **Move to project**, or click `+` on a project row to start a new chat there. The session you submit from that draft is assigned to the project automatically (background sessions created by other plugins are ignored) and the project expands to show it.
-- **Pinned chats** — pin/unpin from the `…` menu, collapse the Pinned section, reorder pinned chats by dragging.
-- **Recents** — ungrouped, unpinned chats sorted into local calendar buckets: Today, Yesterday, Previous 7 days, Previous 30 days, Older. **Show more** reveals more and pages in older chats from the server.
-- **Chat actions** — rename, pin/unpin, move to a project (or out of one), archive, and delete from the `…` menu. Everything uses OpenCode's own dialogs, with confirmation for archive/delete and an error toast if an action fails.
-- **Multi-server** — collects root sessions from every connected server and keeps them distinct even when session IDs collide; a project can contain chats from different servers.
-- **Status at a glance** — active chat highlight and a running indicator for chats that are currently working.
-- **Native pinned chats import** — on first run, imports the chats you had pinned in OpenCode's native sidebar. You can re-run the import from settings.
-- **Settings page** — enable/disable the sidebar, see live status, clear workspace data, and re-import native pins.
-- **Languages** — English and Simplified Chinese, following the app's interface language.
+- **Projects section** in the left sidebar, above OpenCode's native pinned and recent chats.
+- **Create, rename, delete** projects with OpenCode's native prompt and confirm dialogs. Deleting a project keeps its chats and returns them to the ungrouped list.
+- **Collapse / expand** projects; drag project rows to reorder them, or use **Move up** / **Move down** in the project `…` menu.
+- **New chat in a project** — `+` on a project opens a new draft using the project's folder; the session you submit from that draft is assigned to the project automatically (within 60 seconds). Assignment is tied to the draft tab, so background sessions created by other plugins are ignored.
+- **Group existing chats** — drag a chat row onto a project, use the chat `…` menu → **Move to project**, use the project `…` menu → **Add chat to project…**, or run **Workspace: Move current chat to project…** from the command palette or the sidebar-header button.
+- **Chat rows** inside a project open the session in the normal tab, highlight the active session and show a dot while a chat is busy. The row `…` menu can open, move or remove the chat.
+- **Settings › Workspace**: project and grouped-chat counts, usage hint, and **Reset workspace data**.
+- **Bilingual UI**: English and Simplified Chinese, following the app language.
 
 ## Requirements
 
-- **OpenCode Desktop 2.5.1** (macOS tested; Linux/Windows not verified)
-- **Node.js 26+** and **pnpm** (for building the plugin from source)
+- **OpenCode Desktop 2.6.3** (Rune). Not compatible with the 2.5.x Electron desktop or the TUI.
+- No build step for installation: the app loads `gui/plugin.toml` and `gui/*.js` directly.
+- Node.js 20+ is only needed to run this repository's tests.
 
 ## Installation
 
-1. Clone the repository and build it:
+1. Clone the repository (the example uses OpenCode's local-plugins folder):
 
    ```bash
    mkdir -p ~/.config/opencode/local-plugins
    git clone https://github.com/mbappewang/opencode-workspace.git \
      ~/.config/opencode/local-plugins/opencode-workspace
-   cd ~/.config/opencode/local-plugins/opencode-workspace
-   pnpm install
-   pnpm build
    ```
 
-2. Register the plugin directory in your **global** OpenCode config (`~/.config/opencode/opencode.jsonc`). OpenCode Desktop loads GUI plugins only from the global config. The entry must be a directory path (absolute, or relative to the config file):
+   No build step is needed.
+
+2. Register the directory in your **global** OpenCode config (`~/.config/opencode/opencode.jsonc`). The entry must be a directory path (absolute, or relative to the config file):
 
    ```jsonc
    {
      "$schema": "https://opencode.ai/config.json",
      "plugins": [
-       "~/.config/opencode/local-plugins/opencode-workspace"
+       "/absolute/path/to/opencode-workspace"
      ]
    }
    ```
 
-   If the path contains `~`, replace it with your absolute home path (e.g. `/Users/you/.config/opencode/local-plugins/opencode-workspace`).
-
-3. Verify the plugin was picked up:
+3. Verify and enable:
 
    ```bash
    opencode plugin list
+   # should include: opencode-workspace   local   /absolute/path/to/opencode-workspace
    ```
 
-   You should see a row for `opencode-workspace` with source `local`. OpenCode reloads config automatically — no restart needed. The left sidebar should switch to the workspace layout. If it doesn't, open **Settings › Workspace sidebar** and check the **Status** row.
+   OpenCode Desktop loads the GUI half from the package's `./gui-experimental` export (`./gui/plugin.toml`). Because this is a local plugin, the app asks you to enable it once; **Workspace** requests no privileged capabilities. Approve the prompt and the **Projects** section appears in the sidebar. If the app was already running when you added the plugin, restart OpenCode Desktop (or run `opencode service restart`) so the plugin manifest is re-read, then approve the prompt. Editing files in `gui/` changes the plugin's file hash, so the app asks again after edits.
 
 ### Updating
 
 ```bash
 cd ~/.config/opencode/local-plugins/opencode-workspace
 git pull
-pnpm install
-pnpm build
 ```
-
-Each rebuild reloads the plugin's GUI in every window.
 
 ### Uninstalling
 
-Remove the entry from `plugins` in `~/.config/opencode/opencode.jsonc` (or just switch the plugin off in **Settings › Workspace sidebar**). The plugin's stored workspace data is kept in OpenCode's plugin storage under `plugin.opencode-workspace.workspace`; remove that key if you also want to delete projects, assignments, and pins.
+Remove the entry from `plugins` in `~/.config/opencode/opencode.jsonc` (or switch the plugin off in **Settings › Extensions › Plugins**).
 
 ## Usage
 
-The sidebar keeps OpenCode's native header (traffic-light space, drag region, **Home**, sidebar toggle) and lays out the workspace below it:
+The plugin contributes one slot (`sidebar.section`) and one compact header action (`sidebar.header`). OpenCode's native sidebar actions and session list stay as they are.
 
-```text
-┌ OpenCode header:  Home · sidebar toggle · drag region ┐  (native)
-│ ✎ New chat                                            │
-│ 🔍 Search chats                                       │
-│                                                       │
-│ Projects                                          +   │
-│   ▾ Folder name                     count    +   ⋯    │
-│       chat row                                        │
-│   ▸ Another folder                                    │
-│                                                       │
-│ ▾ Pinned                                              │
-│     chat row                                          │
-│                                                       │
-│ Today                                                 │
-│     chat row                                          │
-│ Yesterday                                             │
-│     chat row                                          │
-│ Show more                                             │
-│                                                       │
-│ ◷ Automations                                         │
-│ ⚙ Settings                                            │
-└───────────────────────────────────────────────────────┘
-```
+### Projects
 
-### New chat and Search
-
-- **New chat** starts a new session draft using OpenCode's own new-session flow (it picks the server and directory from your current route, just like the native shortcut).
-- **Search chats** filters titles and project names as you type. It also queries every connected server with its `search` parameter (debounced 200 ms) and merges hits. Press `Esc` or click `×` to clear.
-
-### Projects (folders)
-
-- Click **`+`** in the **Projects** header to create a project. Enter a name; empty names are ignored.
-- Each project row has:
-  - a chevron to collapse/expand it,
-  - **`+`** to start a new chat in this project,
-  - **`…`** for **Rename**, **Move up**, **Move down**, and **Delete**.
-- You can also drag one project row onto another to reorder it.
-- **Delete** removes the project grouping only. Its chats stay intact and return to the ungrouped recents list.
-- **New chat in a project**: click `+` on the project row and send your first message. The session opened from that draft's tab (within 60 seconds) is placed in that project automatically, and the project expands to show it. Assignment is tied to the new shell tab the draft turns into, so background sessions created by other plugins (for example memory-capture sessions) are never pulled in. Starting a global **New chat** in the meantime clears the pending assignment.
+- Click **`+`** in the **Projects** header to create a project. Enter a name in the native prompt; empty names are ignored.
+- Each project row has a chevron to collapse/expand, a folder icon, its name, the number of chats inside, and, on hover/focus, `+` and `…` buttons:
+  - **`+`** starts a new chat in this project.
+  - **`…`** opens **New chat in project**, **Rename project**, **Add chat to project…**, **Move up**, **Move down**, and **Delete project**.
+- Drag one project row onto another to reorder it.
+- The **Projects** header `+` is always available, even with no projects yet.
 
 ### Grouping chats
 
-- **Drag and drop**: drag a chat row onto a project row to move it into that project. Drag a chat onto a time-group header (Today, Yesterday, …) to remove it from its project.
-- **Menu**: open the chat's `…` menu → **Move to project** → pick a project or **No project**.
-- A chat belongs to exactly one place: **Pinned** takes precedence over projects, and a project takes precedence over **Recents**. Chats in a project appear indented beneath the project row.
+- **Drag and drop**: drag a chat row (inside a project) onto another project row to move it there. Drag a project row onto another project to reorder projects.
+- **Chat menu**: `…` on a chat row → **Open chat**, **Move to project** (submenu with the other projects), **Remove from project**.
+- **Add existing chats**: project `…` → **Add chat to project…** lists unassigned root chats (most recently updated first) in a searchable native picker.
+- **Current chat**: click the folder-arrow button in the sidebar header, or run **Workspace: Move current chat to project…** from the command palette. With no projects yet it offers to create one first; otherwise pick a project or **No project**.
 
-### Pinned chats
+### New chat in a project
 
-- `…` → **Pin** / **Unpin** toggles a chat in the Pinned section.
-- Drag one pinned row onto another to reorder it.
-- Click the **Pinned** header to collapse or expand the section.
+Click `+` on a project row (or project `…` → **New chat in project**). The plugin opens a new session draft in that project's remembered folder and server. The remembered location comes from the project's most recently used chat, or from the chat currently on screen; if neither is known, add or open a chat in that folder first, then try again.
 
-### Recents and pagination
+When you send the first message, the draft becomes a session; the plugin watches the shell tab opened for that draft and assigns the resulting session to the project automatically (within 60 seconds), then shows a confirmation toast. Background sessions created by other plugins are never picked up.
 
-- Ungrouped, unpinned chats are grouped by local calendar date: **Today**, **Yesterday**, **Previous 7 days**, **Previous 30 days**, **Older**.
-- The list shows 20 recents initially. **Show more** reveals 30 more each time and fetches the next 50-session page from each server once the window reaches the fetched limit.
+### Settings › Workspace
 
-### Chat actions
+![Workspace settings](docs/screenshots/settings.png)
 
-Open a chat's `…` menu to run:
-
-| Action | Behavior |
-| --- | --- |
-| **Rename** | Prompts for a new title and saves it to OpenCode. |
-| **Pin / Unpin** | Toggles the chat in the Pinned section. |
-| **Move to project** | Opens a picker with **No project** and every project. |
-| **Archive** | Asks for confirmation, archives the chat, and removes its assignment and pin. |
-| **Delete** | Asks for a destructive confirmation, deletes the chat, and removes its assignment and pin. |
-
-All of these use OpenCode's native dialogs. If the server is unavailable or the request fails, an error toast is shown and the chat keeps its previous state.
-
-### Bottom entries and settings
-
-- **Automations** runs OpenCode's native automations command.
-- **Settings** opens **Settings › Workspace sidebar**.
-- OpenCode's native **Home** button, sidebar toggle button, and window drag region stay in the native header.
-
-### Multiple servers
-
-The workspace reads from every server listed in OpenCode (`ctx.servers.list()`). Each session is identified by `server id + session id`, so the same session ID on two servers stays distinct, actions always go to the right server, and projects can mix chats from different servers. If one server is disconnected or a request fails, its last known chats are kept rather than wiping the list, and the data refreshes when the server reconnects.
-
-## Settings › Workspace sidebar
-
-| Setting | What it does |
-| --- | --- |
-| **Enable workspace sidebar** | Turns the custom sidebar on or off. Turning it off immediately restores OpenCode's native sidebar (including its action rows and session list) without uninstalling the plugin. |
-| **Status** | Live state: *Running*, *Disabled*, or *Sidebar DOM hooks not found — fell back to the native sidebar*, plus the OpenCode version. |
-| **Re-import native pins** | Copies pinned chats from OpenCode's native sidebar (`sidebar.recent`) into the workspace Pinned section, skipping chats already pinned. Reports how many were added. |
-| **Clear workspace data** | After confirmation, removes all projects, assignments, and pins. Your chats are not touched. The plugin stays enabled. |
+- **Projects** — number of projects and grouped chats.
+- **How grouping works** — quick reminder of the entry points above.
+- **Reset workspace data** — after a native confirmation, removes all projects and grouped-chat assignments. Your chats stay in the sidebar.
 
 ## Data and privacy
 
-- All workspace data lives in OpenCode's plugin storage under the key `plugin.opencode-workspace.workspace`: the enabled flag, projects, session-to-project assignments, pinned session refs, collapsed states, and a one-time import flag.
-- Session refs are scoped by server: `serverId + "\0" + sessionId`.
-- The plugin makes **no network requests** and collects **no telemetry**. OpenCode's own database and session metadata are never modified by the plugin.
-- Importing native pinned chats opens the desktop app's local state database (`drafts.sqlite`) **read-only** from the Electron main process and reads only the `sidebar.recent` row.
+- All workspace data lives in this plugin's own OpenCode store, declared under `[[stores]]` as `workspace`:
 
-## Compatibility and risks
+  ```json
+  {
+    "version": 1,
+    "folders": [{ "id": "uuid", "name": "Reports", "collapsed": false, "serverId": "local", "directory": "/path/to/project" }],
+    "assignment": { "<serverId>\n<sessionId>": "<folderId>" }
+  }
+  ```
 
-- **Built for OpenCode Desktop 2.5.1.** The GUI plugin API (`./gui-experimental`) is experimental by OpenCode's own labeling. The plugin takes over the sidebar by mounting into `#vertical-tabs-sidebar [data-slot="vertical-tabs-mount"]` and hiding native list blocks with an attribute, reverting everything when disabled or when the sidebar DOM disappears.
-- If an OpenCode update changes those hooks, the plugin stops taking over, leaves the native sidebar visible, and reports **unavailable** in settings. All internal selectors live in one file: `src/adapter/dom.ts`.
-- **Status marks:** running chats show a dot and the active chat is highlighted; unread/attention/failed markers are not implemented (that state is internal to the app).
-- **Dark mode:** all colors come from OpenCode's `--v2-*` theme variables, but dark mode has not been separately screenshot-verified.
-- **Keyboard access:** project row `+`/`…` buttons are revealed on hover and are not reachable by keyboard yet.
-- **Stale refs:** pins and assignments for chats deleted or archived outside the plugin remain in storage (hidden from view) until you clear workspace data.
-- **Not included in v1:** a multi-workspace switcher, full-text message search, cross-device sync, a TUI version, and per-project icons, colors, or instructions.
+- The plugin reads chats through the host's `Sessions` service and opens them through `Tabs`. It makes **no network requests**, collects **no telemetry**, and never modifies OpenCode's database or session metadata. Project assignments are local to this plugin.
+- Resetting or removing the plugin leaves your chats untouched.
+
+## Upgrading from 0.1
+
+- OpenCode Desktop 2.6 replaced the Electron/Solid GUI plugin SDK (`.cjs` bundles built with `@opencode/plugin/gui`) with the Rune/Psychoscript plugin format (`plugin.toml` + CommonJS `init.js`, declarative `ui.*` nodes). DOM access and replacing the native sidebar are no longer available; plugins extend the native sidebar through `sidebar.section` and `sidebar.header` slots.
+- Workspace data from 0.1 (folders and assignments in the old Electron plugin store) is **not migrated**. Native pinned chats, recents and search are now built into OpenCode Desktop itself, so the plugin focuses on **Projects**. Recreate your projects in the new **Projects** section.
+
+## Compatibility and limitations
+
+- Built against OpenCode Desktop 2.6.3 (plugin contract 1.20). The host's 1.x contract is additive, but future Desktop releases may still change UI behavior.
+- OpenCode's native **Pinned** and **Recents** lists still show every chat, including chats grouped into projects; GUI plugins cannot hide the native session list. The **Projects** section sits above them.
+- **New chat in a project** needs a known working directory for the draft; the plugin learns one from assigned chats or the current chat.
+- Not included: a custom pinned list or custom search (now native), cross-device sync, a TUI version, or per-project colors/icons.
 
 ## Development
 
 ```bash
-pnpm install
-pnpm test        # 114 tests: pure logic + happy-dom adapter, component, controller, sessions tests
-pnpm typecheck   # tsc --noEmit
-pnpm build       # builds dist/gui-experimental.cjs (single CommonJS bundle)
-pnpm watch       # rebuild on change; OpenCode Desktop reloads the GUI after each rebuild
+pnpm test        # 18 node:test tests: model rules, locales, manifest, static GUI checks
+pnpm typecheck   # server stub
 ```
 
 ```text
-src/
-  gui.tsx                 Plugin entry: styles, settings page, controller, main-process hook
-  definition.ts           Plugin declarations (stores + i18n) and the context type
-  store.ts                Workspace storage schema and store wrapper
-  ipc.ts                  Main ↔ window IPC token for native pin reading
-  main.ts, main/          Electron main process: read-only SQLite read of native pinned chats
-  core/
-    types.ts, refs.ts     Data types and session ref encoding
-    workspace.ts          Pure helpers: projects, assignment, pins, reset
-    time.ts, model.ts     Time buckets and sidebar view model (search, grouping, pagination)
-    native-pins.ts        Parse/import native pinned chats
-  data/
-    pool.ts               Session merge/filter/sort helpers
-    sessions.ts           Reactive multi-server session source (paging, search, events)
-  adapter/
-    dom.ts                The only module that knows OpenCode's internal sidebar DOM
-  sidebar/
-    controller.tsx        Owns store wrapper, sessions source, actions, DOM takeover; enable/disable
-    WorkspaceApp.tsx      Sidebar UI (SolidJS components, drag & drop, search, pagination)
-    actions.ts            Native dialog flows for chat and project actions
-    pending.ts            Pending "new chat in project" assignment (snapshot + creation time + TTL)
-    styles.ts, icons.tsx  Injected CSS (theme variables) and inline SVG icons
-  settings/
-    SettingsView.tsx      Settings page built with OpenCode's settings components
+src/index.ts            server stub (declares the plugin id)
+gui/plugin.toml         Psychoscript manifest: id, contract, [[stores]] workspace
+gui/init.js             window half: sidebar slots, dialogs, menus, drag & drop, commands, settings page
+gui/workspace.js        pure workspace data model (folders, assignments, locations, pending checks)
+gui/locales/en.json     English copy
+gui/locales/zh.json     Simplified Chinese copy
+gui/icons/*.svg         plugin icons (currentColor SVG)
+tests/                  Node tests for the model, catalogs and manifest/static GUI checks
 ```
 
-The plugin is built with SolidJS, TypeScript, and Vite using OpenCode's GUI preset (`@opencode/plugin/gui/vite`). The sidebar UI is rendered by `solid-js/web` into a node mounted inside OpenCode's sidebar portal target; the adapter observes the sidebar for re-renders and re-applies the takeover idempotently.
+Quick preview without enabling the plugin in your main app (uses a built-in fixture scene and does not touch your data):
+
+```bash
+/Applications/OpenCode.app/Contents/MacOS/OpenCode \
+  --plugin-dir "$PWD/gui" \
+  --scene layout-side-tabs \
+  --snap /tmp/workspace.png --whole-window --size 1400x900 --at 2
+```
+
+`--plugin-index --plugin-dir <folder>` prints the plugin's load state and registered contributions.
 
 ## License
 
